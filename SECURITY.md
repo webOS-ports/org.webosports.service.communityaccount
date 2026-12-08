@@ -107,11 +107,29 @@ before. The key is 32 random bytes made on the device the first time, in
 `/var/lib/org.webosports.service.communityaccount/device-id.key` (0600, in a
 0700 directory, read with O_NOFOLLOW and checked to be a regular file of the
 right size). Without the key the id cannot be worked out from the serial or the
-nduId; devices without an nduId still get ids of their own. It stays the same
+nduId. It stays the same
 across reboots and updates and changes after a data wipe, when the server sees
 a new device. `getDeviceProfile` answers with the same id, so the Accounts
 app's "this device" matches the server's list; woce-backup keeps naming
 manifests after the platform nduId, which never leaves the device.
+
+A device without an nduId (`lib/nduid.js` answers "Unknown": no
+`/dev/nduid`, and nyx has none or cannot be asked) has no id at all. An id
+derived from "Unknown" would look like a real one: one moment of nyx not
+answering would sign the device in as another device, kept until its next
+wipe. Instead `getDeviceProfile` answers `""`, no key is made, and sign-in and
+sign-up are turned down on the device with `DEVICE_ID_REQUIRED` before
+anything goes to the server, which refuses a request without an id as well.
+The service reads the nduId again each time it starts, so a later try works
+once nyx answers.
+
+So that a member can tell their devices apart in the account's device list,
+the device is named as LuneOS words it: the model from
+`com.palm.properties.deviceName` (written by luneos-device-config, "Google
+Pixel 6a"), the OS release from systemservice's osInfo, and the user's device
+name, else `com.palm.properties.deviceNameShort` ("Pixel 6a"), in place of the
+board name ("bluejay"). The role has `preferences.systempropertyquery` for the
+properties.
 
 Residual risks (tracked)
 ------------------------
@@ -131,7 +149,7 @@ GDPR
 
 - **Personal data handled**: account email (alias), username/display name, and
   a device identifier (the derived account device id, not the platform nduId;
-  no serial number or MAC address) and the device name and model sent to the backend
+  no serial number or MAC address) and the device name, model and OS release sent to the backend
   for sign-in and the account's device-list feature; email + username + token
   cached locally in db8.
 - **Lawful basis**: consent — the whole flow is **user-initiated** sign-in.

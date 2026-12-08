@@ -45,13 +45,43 @@ test('without a fixed id, getDeviceProfile gives the derived account id, not the
 	const dir = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'communityaccount-svc-'));
 	t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
 	const palmbus = createPalmbus(async () => ({returnValue: true, device_name: 'sargo'}));
-	await start({palmbus, store: createMemoryStore(null), deviceDir: path.join(dir, 'state'), idleMs: 0, log: quietLog,
+	const platform = '8160c5a0ff02abbdbdda41d4ec42385c58bbf874';
+	await start({palmbus, store: createMemoryStore(null), readId: () => platform, deviceDir: path.join(dir, 'state'), idleMs: 0, log: quietLog,
 		exit: () => {}, transport: async () => ({status: 200, text: '{}'})});
 	const first = JSON.parse(await palmbus.request('com.palm.deviceprofile', 'getDeviceProfile', {}));
 	const again = JSON.parse(await palmbus.request('com.palm.deviceprofile', 'getDeviceProfile', {}));
 	assert.match(first.deviceInfo.nduId, /^[0-9a-f]{40}$/);
+	assert.notStrictEqual(first.deviceInfo.nduId, platform);
 	assert.strictEqual(again.deviceInfo.nduId, first.deviceInfo.nduId);
 	assert.ok(fs.existsSync(path.join(dir, 'state', 'device-id.key')));
+});
+
+test('a device without an nduId has no id, and gets no sign-in or sign-up', async t => {
+	const fs = require('node:fs');
+	const os = require('node:os');
+	const path = require('node:path');
+	const {UNKNOWN} = require('../lib/nduid');
+	const dir = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'communityaccount-svc-'));
+	t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+	const sent = [];
+	const palmbus = createPalmbus(async () => ({returnValue: true}));
+	await start({palmbus, store: createMemoryStore(null), readId: () => UNKNOWN, deviceDir: path.join(dir, 'state'),
+		idleMs: 0, log: quietLog, exit: () => {}, transport: async (url) => {
+			sent.push(url);
+			return {status: 200, text: '{}'};
+		}});
+	const dp = JSON.parse(await palmbus.request('com.palm.deviceprofile', 'getDeviceProfile', {}));
+	assert.strictEqual(dp.deviceInfo.nduId, '');
+	const signIn = JSON.parse(await palmbus.request('com.palm.accountservices', 'authenticateAccount',
+		{email: 'me@example.org', password: 'password1'}));
+	assert.strictEqual(signIn.returnValue, false);
+	assert.strictEqual(signIn.errorCode, 'DEVICE_ID_REQUIRED');
+	const signUp = JSON.parse(await palmbus.request('com.palm.accountservices', 'createNovaAccount',
+		{email: 'me@example.org', password: 'password1', firstName: 'Me'}));
+	assert.strictEqual(signUp.returnValue, false);
+	assert.strictEqual(signUp.errorCode, 'DEVICE_ID_REQUIRED');
+	assert.deepStrictEqual(sent, [], 'nothing went to the server');
+	assert.ok(!fs.existsSync(path.join(dir, 'state', 'device-id.key')), 'no key made for "Unknown"');
 });
 
 test('an error reply names the error but carries no stack', async () => {

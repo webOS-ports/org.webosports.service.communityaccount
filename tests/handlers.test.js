@@ -33,6 +33,32 @@ test('getDeviceProfile returns the nduId and device name', async () => {
 	assert.strictEqual(r.deviceInfo.deviceName, 'Mandy phone');
 });
 
+test('getDeviceProfile names the device as LuneOS does: model, OS release, short name', async () => {
+	const pc = fakePc({
+		'com.palm.systemservice': {
+			'deviceInfo/query': () => ({returnValue: true, device_name: 'bluejay'}),
+			'osInfo/query': () => ({returnValue: true, webos_name: 'LuneOS', webos_release: '1.0',
+				core_os_name: 'Rockhopper', core_os_release: '1.0-wrynose-unofficial'}),
+			getPreferences: () => ({returnValue: true})
+		},
+		'com.palm.preferences': {
+			'systemProperties/Get': ({key}) => ({returnValue: true, [key]: {
+				'com.palm.properties.deviceName': 'Google Pixel 6a',
+				'com.palm.properties.deviceNameShort': 'Pixel 6a'
+			}[key]})
+		}
+	});
+	const device = createDevice({pc, nduId: 'NDU123', log: quietLog});
+	const {deviceInfo} = await device.getDeviceProfile();
+	assert.strictEqual(deviceInfo.deviceModel, 'Google Pixel 6a');
+	assert.strictEqual(deviceInfo.firmwareVersion, 'LuneOS 1.0 (Rockhopper 1.0-wrynose-unofficial)');
+	assert.strictEqual(deviceInfo.deviceName, 'Pixel 6a');
+	const params = device.getDeviceParams(deviceInfo);
+	assert.strictEqual(params.deviceModel, 'Google Pixel 6a');
+	assert.strictEqual(params.firmwareVersion, 'LuneOS 1.0 (Rockhopper 1.0-wrynose-unofficial)');
+	assert.strictEqual(params.nduID, 'NDU123');
+});
+
 test('sign in: authenticates, creates the local account, saves the token', async () => {
 	const rig = makeRig({
 		routes: {
