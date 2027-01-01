@@ -84,6 +84,41 @@ test('a device without an nduId has no id, and gets no sign-in or sign-up', asyn
 	assert.ok(!fs.existsSync(path.join(dir, 'state', 'device-id.key')), 'no key made for "Unknown"');
 });
 
+test('"no nduId" is asked again later; an nduId that was read is kept', async t => {
+	const fs = require('node:fs');
+	const os = require('node:os');
+	const path = require('node:path');
+	const {UNKNOWN} = require('../lib/nduid');
+	const {ID_RETRY_MS} = require('../service');
+	const dir = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'communityaccount-svc-'));
+	t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+	// nyx does not answer the first two times it is asked.
+	const answers = [UNKNOWN, UNKNOWN, '8160c5a0ff02abbdbdda41d4ec42385c58bbf874'];
+	let reads = 0;
+	let clock = 1000000;
+	const palmbus = createPalmbus(async () => ({returnValue: true}));
+	await start({palmbus, store: createMemoryStore(null), deviceDir: path.join(dir, 'state'), idleMs: 0, log: quietLog,
+		readId: () => answers[Math.min(reads++, answers.length - 1)], now: () => clock,
+		exit: () => {}, transport: async () => ({status: 200, text: '{}'})});
+	const idNow = async () => JSON.parse(await palmbus.request('com.palm.deviceprofile', 'getDeviceProfile', {})).deviceInfo.nduId;
+
+	assert.strictEqual(await idNow(), '');
+	assert.strictEqual(reads, 1);
+	clock += ID_RETRY_MS - 1;
+	assert.strictEqual(await idNow(), '');
+	assert.strictEqual(reads, 1, 'asked again too soon: asking blocks the service');
+	clock += 1;
+	assert.strictEqual(await idNow(), '');
+	assert.strictEqual(reads, 2);
+	clock += ID_RETRY_MS;
+	const id = await idNow();
+	assert.match(id, /^[0-9a-f]{40}$/);
+	assert.strictEqual(reads, 3);
+	clock += 10 * ID_RETRY_MS;
+	assert.strictEqual(await idNow(), id);
+	assert.strictEqual(reads, 3, 'an nduId that was read is not asked for again');
+});
+
 test('an error reply names the error but carries no stack', async () => {
 	const palmbus = createPalmbus(async () => ({returnValue: true}));
 	await start({palmbus, store: createMemoryStore(null), nduId: 'X', idleMs: 0, log: quietLog,

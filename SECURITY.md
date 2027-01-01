@@ -120,8 +120,15 @@ answering would sign the device in as another device, kept until its next
 wipe. Instead `getDeviceProfile` answers `""`, no key is made, and sign-in and
 sign-up are turned down on the device with `DEVICE_ID_REQUIRED` before
 anything goes to the server, which refuses a request without an id as well.
-The service reads the nduId again each time it starts, so a later try works
-once nyx answers.
+An nduId that was read is kept while the service runs; "none" is asked again
+after 30 seconds and each time the service starts, so a later try works once
+nyx answers.
+
+A device that signed in while "Unknown" still got an id keeps its token, and
+the server keeps that id in the account's device list: the device itself can
+no longer compute or name it (`syncDeviceName` sends nothing without an id).
+Signing out revokes the token; the stale entry can only be removed on the
+server.
 
 So that a member can tell their devices apart in the account's device list,
 the device is named as LuneOS words it: the model from
@@ -129,7 +136,8 @@ the device is named as LuneOS words it: the model from
 Pixel 6a"), the OS release from systemservice's osInfo, and the user's device
 name, else `com.palm.properties.deviceNameShort` ("Pixel 6a"), in place of the
 board name ("bluejay"). The role has `preferences.systempropertyquery` for the
-properties.
+properties. Each of these calls is given 3 seconds: a sign-in waits for the
+profile, and a service that does not answer must not take it along.
 
 Residual risks (tracked)
 ------------------------

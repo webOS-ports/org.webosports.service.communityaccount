@@ -59,6 +59,96 @@ test('getDeviceProfile names the device as LuneOS does: model, OS release, short
 	assert.strictEqual(params.nduID, 'NDU123');
 });
 
+// A profile rig: what each service says, by method; a missing one fails the call.
+function profileOf({system = {}, properties} = {}) {
+	const services = {
+		'com.palm.systemservice': Object.assign({
+			'deviceInfo/query': () => ({returnValue: true, device_name: 'bluejay', modelName: 'bluejay',
+				platformVersion: '1.0'})
+		}, system)
+	};
+	if (properties) {
+		services['com.palm.preferences'] = {
+			'systemProperties/Get': ({key}) => ({returnValue: true, [key]: properties[key]})
+		};
+	}
+	return createDevice({pc: fakePc(services), nduId: 'NDU123', log: quietLog}).getDeviceProfile();
+}
+
+const PIXEL = {
+	'com.palm.properties.deviceName': 'Google Pixel 6a',
+	'com.palm.properties.deviceNameShort': 'Pixel 6a'
+};
+
+test('getDeviceProfile: the name the user gave the device comes before the short model name', async () => {
+	const {deviceInfo} = await profileOf({properties: PIXEL,
+		system: {getPreferences: () => ({returnValue: true, deviceName: '  Mandy phone '})}});
+	assert.strictEqual(deviceInfo.deviceName, 'Mandy phone');
+	assert.strictEqual(deviceInfo.deviceModel, 'Google Pixel 6a');
+});
+
+test('getDeviceProfile: a user name of nothing but spaces is no name', async () => {
+	const {deviceInfo} = await profileOf({properties: PIXEL,
+		system: {getPreferences: () => ({returnValue: true, deviceName: '   '})}});
+	assert.strictEqual(deviceInfo.deviceName, 'Pixel 6a');
+});
+
+test('getDeviceProfile: without the properties and osInfo, what deviceInfo says stays', async () => {
+	// No com.palm.preferences at all, osInfo failing, no user name.
+	const {deviceInfo} = await profileOf({system: {
+		'osInfo/query': () => {
+			throw new Error('osInfo is down');
+		}
+	}});
+	assert.strictEqual(deviceInfo.deviceModel, 'bluejay');
+	assert.strictEqual(deviceInfo.firmwareVersion, '1.0');
+	assert.strictEqual(deviceInfo.deviceName, 'bluejay');
+	assert.strictEqual(deviceInfo.nduId, 'NDU123');
+});
+
+test('getDeviceProfile: osInfo with only part of the release still names it', async () => {
+	const {deviceInfo} = await profileOf({system: {
+		'osInfo/query': () => ({returnValue: true, webos_name: 'LuneOS', webos_release: ' '})
+	}});
+	assert.strictEqual(deviceInfo.firmwareVersion, 'LuneOS');
+});
+
+test('getDeviceProfile: a service that never answers costs its own value, not the profile', async () => {
+	// As bus.js does it: a call given a timeout fails when it runs out; one
+	// given none waits for ever. luna-prefs and osInfo never answer here.
+	const asked = [];
+	const pc = {
+		call(uri, method, args, opts) {
+			asked.push({method, timeoutMs: opts && opts.timeoutMs});
+			if (method === 'deviceInfo/query') {
+				return Promise.resolve({returnValue: true, device_name: 'bluejay', platformVersion: '1.0'});
+			}
+			if (method === 'getPreferences') {
+				return Promise.resolve({returnValue: true});
+			}
+			return new Promise((resolve, reject) => {
+				if (opts && opts.timeoutMs) {
+					setTimeout(() => reject(new Error(uri + ': no reply in ' + opts.timeoutMs + ' ms')), opts.timeoutMs);
+				}
+			});
+		}
+	};
+	const device = createDevice({pc, nduId: 'NDU123', log: quietLog, timeoutMs: 20});
+	const {deviceInfo} = await device.getDeviceProfile();
+	assert.strictEqual(deviceInfo.deviceModel, 'bluejay');
+	assert.strictEqual(deviceInfo.firmwareVersion, '1.0');
+	assert.strictEqual(deviceInfo.deviceName, 'bluejay');
+	assert.strictEqual(asked.length, 5);
+	for (const a of asked) {
+		assert.strictEqual(a.timeoutMs, 20, a.method + ' was left to wait for ever');
+	}
+});
+
+test('the profile calls get a few seconds by default', () => {
+	const {PROFILE_TIMEOUT_MS} = require('../lib/device');
+	assert.ok(PROFILE_TIMEOUT_MS >= 1000 && PROFILE_TIMEOUT_MS <= 10000);
+});
+
 test('sign in: authenticates, creates the local account, saves the token', async () => {
 	const rig = makeRig({
 		routes: {
@@ -144,6 +234,18 @@ test('syncDeviceName is best-effort: a server error still returns the local name
 	const r = await rig.handlers.accountservices.syncDeviceName();
 	assert.strictEqual(r.returnValue, true);
 	assert.strictEqual(r.deviceName, 'Mandy phone');
+});
+
+test('syncDeviceName sends nothing for a device without an id', async () => {
+	const accounts = fakeAccounts();
+	const pc = fakePc({'com.palm.service.accounts': accounts, 'com.palm.systemservice': fakeSystem()});
+	const transport = fakeTransport({});
+	const server = createServer({transport, log: quietLog});
+	const device = createDevice({pc, nduId: () => '', log: quietLog});
+	const handlers = createHandlers({pc, server, store: createMemoryStore({alias: 'me@x', token: 'TK'}), device, log: quietLog});
+	const r = await handlers.accountservices.syncDeviceName();
+	assert.deepStrictEqual(r, {returnValue: true, deviceName: 'Mandy phone'});
+	assert.deepStrictEqual(transport.seen, [], 'nothing went to the server');
 });
 
 test('signOut clears the local token', async () => {
