@@ -69,7 +69,7 @@ service.js            registers both bus names on one process
 lib/server.js         the device.php HTTP client (fetch; injectable transport)
 lib/handlers.js       the bus methods for both names
 lib/terms.js          the server's terms of service, HTML to plain text
-lib/device.js         this device's profile + the device/romToken request shapes
+lib/device.js         this device's profile (model, OS release, name) + the device/romToken request shapes
 lib/store.js          the local token (db8 kind, or in-memory for tests)
 lib/nduid.js          the platform nduId: /dev/nduid, then nyx (as woce-backup)
 lib/deviceid.js       the id the server sees: HMAC of the nduId under a key of this device

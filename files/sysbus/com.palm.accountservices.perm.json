@@ -7,7 +7,8 @@
 		"accountsservice.operation",
 		"database.operation",
 		"systemsettings.query",
-		"systemsettings.management"
+		"systemsettings.management",
+		"preferences.systempropertyquery"
 	],
 	"com.palm.deviceprofile": [
 		"accountservices.query",
@@ -17,7 +18,8 @@
 		"accountsservice.operation",
 		"database.operation",
 		"systemsettings.query",
-		"systemsettings.management"
+		"systemsettings.management",
+		"preferences.systempropertyquery"
 	],
 	"org.webosports.service.communityaccount": [
 		"accountservices.query",
@@ -27,6 +29,7 @@
 		"accountsservice.operation",
 		"database.operation",
 		"systemsettings.query",
-		"systemsettings.management"
+		"systemsettings.management",
+		"preferences.systempropertyquery"
 	]
 }
